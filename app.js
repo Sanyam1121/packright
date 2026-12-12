@@ -61,11 +61,12 @@ async function geo(q,cc){
 async function searchPlace(q){
   const ql=q.toLowerCase().trim();
   const top=POPULAR.filter(p=>p.keys.some(k=>k.startsWith(ql)||(ql.length>=4&&ql.startsWith(k))));
-  // Indian places first (most trips start here), then the rest of the world
+  // rank by size with a boost for India: Leh beats Le Havre, but Dubai (UAE) still beats a village called Dubai
   const [inR,allR]=await Promise.all([geo(q,'IN').catch(()=>[]),geo(q).catch(()=>[])]);
-  inR.sort((a,b)=>b.pop-a.pop);
+  const score=p=>(p.pop+1000)*(p.cc==='IN'?10:1);
+  const rest=[...inR,...allR].sort((a,b)=>score(b)-score(a));
   const out=[],seen=[];
-  for(const p of [...top,...inR,...allR]){
+  for(const p of [...top,...rest]){
     if(seen.some(s=>Math.abs(s.lat-p.lat)<.15&&Math.abs(s.lon-p.lon)<.15))continue;
     seen.push(p);out.push(p);if(out.length>=6)break;
   }
@@ -148,7 +149,7 @@ r('clothes','Thermals (sets)',c=>c.cold,c=>Math.min(3,Math.ceil(c.days/3)),true)
 r('clothes','Sweater or fleece',c=>c.cold,1,true);
 r('clothes','Woollen cap, gloves and muffler',c=>c.cold,1,true);
 r('clothes','Down jacket for snow',c=>c.freezing,1,true,'It drops below 0 °C there');
-r('clothes','Raincoat or umbrella',c=>c.rainy,1,true,'Rain is expected');
+r('clothes','Raincoat or umbrella',c=>c.rainy,1,true,c=>c.freezing?'Rain or snow is expected':'Rain is expected');
 r('clothes','Swimwear',c=>c.types.has('beach')||c.ex.has('swim'),1,true);
 r('clothes','Formal outfits',c=>c.types.has('work'),c=>Math.min(c.days,4),false);
 r('clothes','Traditional outfits (one per function)',c=>c.types.has('wedding'));
@@ -318,7 +319,8 @@ async function makeList(){
 
 function wxText(w){
   if(!w)return'';
-  const rain=w.rainDays?(w.rainDays===1?', rain likely on 1 day':', rain likely on '+w.rainDays+' days'):', little or no rain';
+  const wet=w.min<=0?'rain or snow':'rain';
+  const rain=w.rainDays?(w.rainDays===1?', '+wet+' likely on 1 day':', '+wet+' likely on '+w.rainDays+' days'):', little or no '+wet;
   return w.min+'° to '+w.max+'°C'+rain;
 }
 function showTrip(){
