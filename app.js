@@ -34,10 +34,42 @@ function setChips(id,vals){const s=new Set(vals);$(id).querySelectorAll('button'
 
 /* place search (Open-Meteo geocoding: free, no key) */
 let acT,acItems=[],acSel=-1;
-async function searchPlace(q){
-  const r=await fetch('https://geocoding-api.open-meteo.com/v1/search?count=6&language=en&format=json&name='+encodeURIComponent(q));
+// Popular trips where the place search alone gets it wrong (states and regions like Goa or Ladakh, or a town that
+// shares its name with a bigger one, like Manali in Himachal and Manali near Chennai).
+const POPULAR=[
+ ['Goa','Goa',15.4909,73.8278,7,'goa,panaji,north goa,south goa'],['Manali','Himachal Pradesh',32.2432,77.1892,2050,'manali'],
+ ['Leh','Ladakh',34.1526,77.5771,3500,'leh,ladakh'],['Srinagar','Jammu and Kashmir',34.0837,74.7973,1585,'srinagar,kashmir'],
+ ['Gulmarg','Jammu and Kashmir',34.0484,74.3805,2650,'gulmarg'],['Pahalgam','Jammu and Kashmir',34.0161,75.3150,2200,'pahalgam'],
+ ['Shimla','Himachal Pradesh',31.1048,77.1734,2205,'shimla'],['Kasol','Himachal Pradesh',32.0099,77.3149,1580,'kasol'],
+ ['Kaza (Spiti)','Himachal Pradesh',32.2276,78.0710,3800,'spiti,kaza'],['McLeod Ganj','Himachal Pradesh',32.2426,76.3213,2082,'mcleod ganj,mcleodganj,dharamshala,dharamsala'],
+ ['Rishikesh','Uttarakhand',30.0869,78.2676,372,'rishikesh'],['Mussoorie','Uttarakhand',30.4598,78.0644,2005,'mussoorie'],
+ ['Nainital','Uttarakhand',29.3919,79.4542,2084,'nainital'],['Auli','Uttarakhand',30.5286,79.5679,2800,'auli'],
+ ['Kedarnath','Uttarakhand',30.7346,79.0669,3583,'kedarnath'],['Badrinath','Uttarakhand',30.7433,79.4938,3133,'badrinath'],
+ ['Katra (Vaishno Devi)','Jammu and Kashmir',32.9916,74.9318,875,'katra,vaishno devi'],['Darjeeling','West Bengal',27.0410,88.2663,2042,'darjeeling'],
+ ['Gangtok','Sikkim',27.3389,88.6065,1650,'gangtok,sikkim'],['Munnar','Kerala',10.0889,77.0595,1532,'munnar'],
+ ['Kochi','Kerala',9.9312,76.2673,1,'kochi,cochin,kerala'],['Ooty','Tamil Nadu',11.4102,76.6950,2240,'ooty'],
+ ['Kodaikanal','Tamil Nadu',10.2381,77.4892,2133,'kodaikanal'],['Madikeri (Coorg)','Karnataka',12.4244,75.7382,1150,'coorg,madikeri'],
+ ['Port Blair','Andaman and Nicobar',11.6234,92.7265,16,'andaman,port blair'],['Havelock (Swaraj Dweep)','Andaman and Nicobar',11.9761,92.9876,10,'havelock,swaraj dweep'],
+ ['Mount Abu','Rajasthan',24.5926,72.7156,1220,'mount abu'],['Lonavala','Maharashtra',18.7546,73.4062,622,'lonavala'],
+ ['Jaisalmer','Rajasthan',26.9157,70.9083,225,'jaisalmer'],['Udaipur','Rajasthan',24.5854,73.7125,598,'udaipur']
+].map(([name,admin,lat,lon,elev,keys])=>({name,admin,country:'India',cc:'IN',lat,lon,elev,keys:keys.split(',')}));
+async function geo(q,cc){
+  const r=await fetch('https://geocoding-api.open-meteo.com/v1/search?count=8&language=en&format=json&name='+encodeURIComponent(q)+(cc?'&countryCode='+cc:''));
   if(!r.ok)throw new Error('search');const d=await r.json();
-  return (d.results||[]).map(x=>({name:x.name,admin:x.admin1||'',country:x.country||'',cc:x.country_code||'',lat:x.latitude,lon:x.longitude,elev:x.elevation||0}));
+  return (d.results||[]).map(x=>({name:x.name,admin:x.admin1||'',country:x.country||'',cc:x.country_code||'',lat:x.latitude,lon:x.longitude,elev:x.elevation||0,pop:x.population||0}));
+}
+async function searchPlace(q){
+  const ql=q.toLowerCase().trim();
+  const top=POPULAR.filter(p=>p.keys.some(k=>k.startsWith(ql)||(ql.length>=4&&ql.startsWith(k))));
+  // Indian places first (most trips start here), then the rest of the world
+  const [inR,allR]=await Promise.all([geo(q,'IN').catch(()=>[]),geo(q).catch(()=>[])]);
+  inR.sort((a,b)=>b.pop-a.pop);
+  const out=[],seen=[];
+  for(const p of [...top,...inR,...allR]){
+    if(seen.some(s=>Math.abs(s.lat-p.lat)<.15&&Math.abs(s.lon-p.lon)<.15))continue;
+    seen.push(p);out.push(p);if(out.length>=6)break;
+  }
+  return out;
 }
 function showAc(items){
   acItems=items;acSel=-1;const ul=$('placeList');
