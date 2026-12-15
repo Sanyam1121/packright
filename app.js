@@ -119,7 +119,10 @@ async function getWeather(p,from,to){
 /* ---------- the rules ---------- */
 // [section, item, show when, quantity (number or text, optional), each person? , why (optional)]
 const CATS=[['docs','🪪','Documents and money'],['clothes','👕','Clothes'],['shoes','👟','Footwear'],['wash','🧴','Toiletries'],['health','💊','Health'],['tech','🔌','Electronics'],['trip','🧳','For the journey'],['act','🎒','For what you\'re doing'],['kids','🧒','Kids'],['baby','🍼','Baby'],['go','✅','Before you leave'],['mine','📝','My own items']];
-const R=[];const r=(cat,name,when,q,each,why)=>R.push({cat,name,when,q,each,why});
+const R=[];
+// each item's id comes from its section and name, so adding or removing items in an update never moves a saved tick to another item
+const hid=t=>{let h=2166136261;for(const ch of t){h^=ch.charCodeAt(0);h=Math.imul(h,16777619)>>>0}return 'k'+h.toString(36)};
+const r=(cat,name,when,q,each,why)=>R.push({id:hid(cat+'|'+name),cat,name,when,q,each,why});
 const A=()=>true;
 // documents and money
 r('docs','ID card (Aadhaar, driving licence or passport)',A,null,true);
@@ -283,12 +286,19 @@ function buildList(t){
       else if(x.each&&c.people>1)each=' each';
     }else if(x.each===true&&c.people>1){q='';each='one each'}
     const why=typeof x.why==='function'?x.why(c):x.why||'';
-    out.push({id:'r'+i,cat:x.cat,name:x.name,q,each,why});
+    out.push({id:x.id,cat:x.cat,name:x.name,q,each,why});
   });
   return out;
 }
 
 /* ---------- trips ---------- */
+// trips saved before item ids were name-based used the item's position ('r12'); the list hadn't changed since, so map them across once
+const OLD_ORDER=R.map(x=>x.id);
+function upgradeTrip(t){
+  if(!t||t.idv===2)return t;
+  const fix=a=>(a||[]).map(id=>/^r\d+$/.test(id)?OLD_ORDER[+id.slice(1)]||id:id);
+  t.checked=fix(t.checked);t.removed=fix(t.removed);t.idv=2;return t;
+}
 let trip=null;   // the open trip
 function saveTrip(){
   if(!trip)return;const all=store.get('pr-trips',[]).filter(x=>x.id!==trip.id);
@@ -312,7 +322,7 @@ async function makeList(){
     if(form.place.lat!=null){try{wx=await getWeather(form.place,f,tt)}catch(e){wx=null}}
     const prev=trip&&trip.place&&trip.place.name===form.place.name&&trip.from===from?trip:null;
     trip={id:prev?prev.id:Date.now().toString(36),place:form.place,from,to,days,wx,types:[...form.types],mode:form.mode,stay:form.stay,extras:[...form.extras],
-      adults:form.adults,kids:form.kids,babies:form.babies,checked:prev?prev.checked:[],custom:prev?prev.custom:[],removed:prev?prev.removed:[],made:Date.now()};
+      adults:form.adults,kids:form.kids,babies:form.babies,checked:prev?prev.checked:[],custom:prev?prev.custom:[],removed:prev?prev.removed:[],made:Date.now(),idv:2};
     saveTrip();showTrip();
   }finally{btn.disabled=false;btn.textContent='Make my packing list'}
 }
@@ -406,7 +416,7 @@ $('tripsBtn').onclick=openTrips;$('closeTrips').onclick=()=>$('tripsModal').hidd
 $('newTrip').onclick=()=>{$('tripsModal').hidden=true;trip=null;history.replaceState(null,'','./');$('result').hidden=true;$('form').hidden=false;window.scrollTo({top:0})};
 $('tripsList').onclick=e=>{
   const o=e.target.dataset.open,rm=e.target.dataset.rm;
-  if(o){trip=store.get('pr-trips',[]).find(x=>x.id===o);if(trip){$('tripsModal').hidden=true;showTrip()}}
+  if(o){trip=upgradeTrip(store.get('pr-trips',[]).find(x=>x.id===o));if(trip){$('tripsModal').hidden=true;showTrip()}}
   if(rm){store.set('pr-trips',store.get('pr-trips',[]).filter(x=>x.id!==rm));if(trip&&trip.id===rm){trip=null;$('result').hidden=true;$('form').hidden=false}openTrips()}
 };
 $('tripsModal').onclick=e=>{if(e.target===$('tripsModal'))$('tripsModal').hidden=true};
@@ -415,10 +425,10 @@ $('makeBtn').onclick=makeList;
 
 /* boot */
 (function(){
-  const all=store.get('pr-trips',[]);$('tripsBtn').hidden=!all.length;
+  const all=store.get('pr-trips',[]).map(upgradeTrip);if(all.length)store.set('pr-trips',all);$('tripsBtn').hidden=!all.length;
   const h=location.hash;
   if(h.startsWith('#s=')){
-    try{const t=JSON.parse(b64d(h.slice(3)));trip={...t,id:Date.now().toString(36),made:Date.now()};saveTrip();showTrip();toast('Here\'s the shared list. It\'s now saved on this device too.');return}catch(e){toast('That link is broken.')}
+    try{const t=upgradeTrip(JSON.parse(b64d(h.slice(3))));trip={...t,id:Date.now().toString(36),made:Date.now()};saveTrip();showTrip();toast('Here\'s the shared list. It\'s now saved on this device too.');return}catch(e){toast('That link is broken.')}
   }
   if(h.startsWith('#trip=')){const t=all.find(x=>x.id===h.slice(6));if(t){trip=t;showTrip();return}}
 })();
