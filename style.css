@@ -109,3 +109,8 @@ button{font:inherit;cursor:pointer;touch-action:manipulation}
   .hidepacked .item.done{display:flex}
 }
 @media(max-width:340px){.two{grid-template-columns:1fr}}
+
+/* WhatsApp link styled like the other action buttons */
+a.ghost{display:inline-flex;align-items:center;text-decoration:none;color:var(--ink)}
+#waBtn{border-color:#25d366}
+@media print{#waBtn,#returnBtn{display:none}}

@@ -339,6 +339,7 @@ function showTrip(){
   $('tCode').textContent=tagCode(t.place);
   $('tPlace').textContent=t.place.name+(t.place.admin?', '+t.place.admin:'');
   $('tDates').textContent=fmtDate(t.from)+(t.to!==t.from?' – '+fmtDate(t.to):'')+' · '+t.days+(t.days===1?' day':' days')+' · '+(t.adults+t.kids+t.babies)+((t.adults+t.kids+t.babies)===1?' person':' people');
+  $('tDates').textContent+=tripWhen(t);
   $('tWeather').textContent=t.wx?'🌡️ '+wxText(t.wx):'';
   const n=$('wxNote');
   if(!t.wx){n.hidden=false;n.textContent='Couldn\'t get the weather for this place, so the list goes by your trip type. Check the forecast a few days before you leave.'}
@@ -347,6 +348,17 @@ function showTrip(){
   else n.hidden=true;
   render();window.scrollTo({top:0,behavior:'smooth'});
   history.replaceState(null,'','#trip='+t.id);
+}
+function tripWhen(t){
+  const d0=new Date(),today=new Date(d0.getFullYear(),d0.getMonth(),d0.getDate());
+  const p=s=>{const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+  const a=Math.round((p(t.from)-today)/864e5),b=Math.round((p(t.to)-today)/864e5);
+  return a>1?' · in '+a+' days':a===1?' · tomorrow':a===0?' · today':b>=0?' · on now':'';
+}
+function waText(t,items,done){
+  const left=items.filter(x=>!done.has(x.id));
+  const lines=CATS.map(([cat,icon,title])=>{const its=left.filter(x=>x.cat===cat);return its.length?'\n'+icon+' '+title+'\n'+its.map(x=>'☐ '+x.name+(x.q!=null&&x.q!==''?' × '+x.q+(x.each||''):'')).join('\n'):''}).filter(Boolean);
+  return '🧳 Packing list for '+t.place.name+(left.length<items.length?' (still to pack: '+left.length+' of '+items.length+')':'')+'\n'+lines.join('\n');
 }
 function render(){
   const t=trip,items=buildList(t).filter(x=>!t.removed.includes(x.id)).concat(t.custom.map(x=>({...x,q:null,each:'',why:''})));
@@ -365,6 +377,7 @@ function render(){
   const total=items.length,nd=items.filter(x=>done.has(x.id)).length;
   $('pBar').style.width=(total?nd/total*100:0)+'%';$('pText').textContent=nd+' of '+total+' packed';
   if(total&&nd===total)toast('All packed. Have a great trip!');
+  $('waBtn').href='https://wa.me/?text='+encodeURIComponent(waText(t,items,done).slice(0,3500));
   $('addCat').innerHTML=CATS.filter(c=>c[0]!=='go').map(c=>'<option value="'+c[0]+'"'+(c[0]==='mine'?' selected':'')+'>'+esc(c[2])+'</option>').join('');
 }
 $('lists').addEventListener('change',e=>{
@@ -388,6 +401,17 @@ $('addForm').onsubmit=e=>{
 };
 $('editBtn').onclick=()=>{loadForm(trip);$('result').hidden=true;$('form').hidden=false;window.scrollTo({top:0})};
 $('printBtn').onclick=()=>window.print();
+$('waBtn').onclick=()=>{const t=trip,items=buildList(t).filter(x=>!t.removed.includes(x.id)).concat(t.custom.map(x=>({...x,q:null,each:'',why:''})));$('waBtn').href='https://wa.me/?text='+encodeURIComponent(waText(t,items,new Set(t.checked)).slice(0,3500))};
+let undoTicks=null;
+function resetReturn(){const b=$('returnBtn');clearTimeout(b._t);b.textContent='Packing to come home';undoTicks=null}
+$('returnBtn').onclick=()=>{
+  const b=$('returnBtn');
+  if(undoTicks){trip.checked=undoTicks;saveTrip();render();resetReturn();toast('Ticks are back.');return}
+  if(!trip.checked.length){toast('Nothing ticked yet.');return}
+  undoTicks=[...trip.checked];trip.checked=[];saveTrip();render();
+  toast('Everything unticked for the trip home. Tap Undo if that was a mistake.');
+  b.textContent='Undo';clearTimeout(b._t);b._t=setTimeout(resetReturn,10000);
+};
 $('hideBtn').onclick=()=>{const on=$('hideBtn').getAttribute('aria-pressed')!=='true';$('hideBtn').setAttribute('aria-pressed',String(on));$('lists').classList.toggle('hidepacked',on)};
 function loadForm(t){
   form.place=t.place;$('place').value=t.place.name+(t.place.admin?', '+t.place.admin:'');$('from').value=t.from;$('to').value=t.to;
